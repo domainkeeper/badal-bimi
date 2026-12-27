@@ -25,6 +25,20 @@ export function formatINR(amount: number): string {
   return inr.format(amount);
 }
 
+/** "Rs. 7,320" - ASCII money label for the PDF, because jsPDF's built-in fonts lack ₹. */
+export function formatRs(amount: number): string {
+  return `Rs. ${decimal.format(amount)}`;
+}
+
+/** Short chart-axis money label: ₹850, ₹7.32k, ₹1.5 L, ₹2.4 Cr. */
+export function formatCompactINR(amount: number): string {
+  const abs = Math.abs(amount);
+  if (abs >= 10000000) return `₹${decimal.format(amount / 10000000)} Cr`;
+  if (abs >= 100000) return `₹${decimal.format(amount / 100000)} L`;
+  if (abs >= 1000) return `₹${decimal.format(amount / 1000)}k`;
+  return formatINR(amount);
+}
+
 /** 127.5, 2.35, 1,00,000 - up to two decimals, Indian grouping. */
 export function formatNumber(value: number): string {
   return decimal.format(value);

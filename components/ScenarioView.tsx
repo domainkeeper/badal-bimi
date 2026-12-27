@@ -16,9 +16,11 @@ type ViewState =
   | { key: string; status: "ready"; scenario: Scenario };
 
 type CopyState = "idle" | "copied" | "failed";
+type PdfState = "idle" | "working" | "downloaded" | "error";
 
 const primaryLink =
   "inline-flex items-center justify-center rounded-xl bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2";
+const primaryButton = `${primaryLink} disabled:cursor-not-allowed disabled:bg-sky-600/70`;
 const secondaryLink =
   "inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2";
 
@@ -37,6 +39,8 @@ export function ScenarioView({ id }: { id: string }) {
     state.key === requestKey ? state : { key: requestKey, status: "loading" };
   const [copy, setCopy] = useState<{ id: string; state: CopyState } | null>(null);
   const copyState: CopyState = copy && copy.id === id ? copy.state : "idle";
+  const [pdf, setPdf] = useState<{ id: string; state: PdfState } | null>(null);
+  const pdfState: PdfState = pdf && pdf.id === id ? pdf.state : "idle";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,6 +72,12 @@ export function ScenarioView({ id }: { id: string }) {
     const timer = window.setTimeout(() => setCopy(null), 3000);
     return () => window.clearTimeout(timer);
   }, [copy]);
+
+  useEffect(() => {
+    if (!pdf || pdf.state === "idle" || pdf.state === "working") return;
+    const timer = window.setTimeout(() => setPdf(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [pdf]);
 
   async function copyLink() {
     try {
@@ -126,6 +136,22 @@ export function ScenarioView({ id }: { id: string }) {
 
   const { scenario } = current;
 
+  async function downloadPdf() {
+    if (pdfState === "working") return;
+    setPdf({ id, state: "working" });
+    try {
+      const [{ buildPdfReport }, { buildScenarioPdf }] = await Promise.all([
+        import("@/lib/pdfReport"),
+        import("@/lib/pdf"),
+      ]);
+      const report = buildPdfReport(scenario, { shareUrl: window.location.href });
+      buildScenarioPdf(report).save(report.filename);
+      setPdf({ id, state: "downloaded" });
+    } catch {
+      setPdf({ id, state: "error" });
+    }
+  }
+
   return (
     <div className="space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -155,6 +181,14 @@ export function ScenarioView({ id }: { id: string }) {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              onClick={downloadPdf}
+              disabled={pdfState === "working"}
+              className={primaryButton}
+            >
+              {pdfState === "working" ? "Preparing PDF..." : "Download PDF"}
+            </button>
+            <button
+              type="button"
               onClick={copyLink}
               className="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2"
             >
@@ -163,10 +197,27 @@ export function ScenarioView({ id }: { id: string }) {
             <Link href="/scenarios" className={secondaryLink}>
               Compare scenarios
             </Link>
-            <Link href="/" className={primaryLink}>
+            <Link href="/" className={secondaryLink}>
               New plan
             </Link>
           </div>
+          <p
+            role="status"
+            aria-live="polite"
+            className={
+              pdfState === "idle"
+                ? "sr-only"
+                : pdfState === "error"
+                  ? "text-xs leading-5 text-amber-800"
+                  : "text-xs leading-5 text-emerald-800"
+            }
+          >
+            {pdfState === "downloaded"
+              ? "PDF downloaded. It contains simulated costs in Rs."
+              : pdfState === "error"
+                ? "Could not prepare the PDF. Please try again."
+                : ""}
+          </p>
           <p
             role="status"
             aria-live="polite"

@@ -18,6 +18,7 @@ import {
   textDifference,
 } from "@/lib/compare";
 import { formatDateTime, formatINR, formatNumber, formatPercent } from "@/lib/format";
+import { breakEvenResultLabel, mixedPlanLabel } from "@/lib/planSummary";
 import { fetchScenario } from "@/lib/scenarioClient";
 import type { Scenario } from "@/lib/scenarioTypes";
 
@@ -243,6 +244,10 @@ export function CompareView() {
   const summaryB = resultB.summary;
   const inputA = resultA.input;
   const inputB = resultB.input;
+  const mixedLabelA = mixedPlanLabel(resultA.mixedPlan);
+  const mixedLabelB = mixedPlanLabel(resultB.mixedPlan);
+  const breakEvenA = breakEvenResultLabel(resultA.breakEven);
+  const breakEvenB = breakEvenResultLabel(resultB.breakEven);
 
   return (
     <div className="space-y-8">
@@ -407,6 +412,30 @@ export function CompareView() {
           a={formatHourList(elasticityA.overloadedHours)}
           b={formatHourList(elasticityB.overloadedHours)}
           difference={hourListDifference(elasticityA.overloadedHours, elasticityB.overloadedHours)}
+        />
+      </CompareSection>
+
+      <CompareSection
+        title="Mixed plan and break-even"
+        intro="Bonus simulations: the cheapest blend of reserved and on-demand IaaS instances, and when on-premise cumulative cost first beats the cheapest single cloud option."
+      >
+        <ComparisonRow
+          label="Cheapest mixed plan"
+          a={mixedLabelA}
+          b={mixedLabelB}
+          difference={textDifference(mixedLabelA, mixedLabelB)}
+        />
+        <ComparisonRow
+          label="Mixed plan / month"
+          a={formatINR(resultA.mixedPlan.total)}
+          b={formatINR(resultB.mixedPlan.total)}
+          difference={moneyDifference(resultA.mixedPlan.total, resultB.mixedPlan.total)}
+        />
+        <ComparisonRow
+          label="On-premise break-even"
+          a={breakEvenA}
+          b={breakEvenB}
+          difference={textDifference(breakEvenA, breakEvenB)}
         />
       </CompareSection>
 

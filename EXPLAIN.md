@@ -3,7 +3,7 @@
 Plain-English guide to every file, the data flow, and where to change common things.
 Written so I can explain any file in the viva and make a live change.
 
-## Big picture (current: Phase 5)
+## Big picture (current: Phase 6)
 
 CloudWise is a Next.js App Router app for the fictional ABES Cloud. The **engine** is pure
 TypeScript: `lib/schema.ts` validates the input, then `estimate(workload)` in
@@ -44,7 +44,7 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 
 | File | Job |
 | --- | --- |
-| `package.json` | Scripts `dev`, `build`, `start`, `lint`, `typecheck`, `test`; dependencies (Next 16, React 19, Zod, Tailwind 4, Recharts, `@neondatabase/serverless`, TypeScript, Vitest). |
+| `package.json` | Scripts `dev`, `build`, `start`, `lint`, `typecheck`, `test`; dependencies (Next 16, React 19, Zod, Tailwind 4, Recharts, `@neondatabase/serverless`, jsPDF, TypeScript, Vitest). |
 | `package-lock.json` | Exact dependency versions so installs are repeatable. |
 | `next.config.ts` | Next.js settings: Cache Components, Turbopack root pinned to this folder, Tailwind CSS loader rule. |
 | `tsconfig.json` | Strict TypeScript settings and the `@/*` alias that maps to the project root. |
@@ -57,7 +57,10 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 | `config/rates.ts` | **Single source of truth** for every price, capacity, timing parameter, assumption flag and input limit (see table below). |
 | `lib/schema.ts` | Zod `workloadSchema` shared by form and API, with field-level error messages; exports `WorkloadInput` (what callers send) and `Workload` (parsed, `sharedCommunity` always present). |
 | `lib/templates.ts` | The two starter 24-hour traffic curves (College ERP, Food delivery). |
-| `lib/format.ts` | Display-only helpers: `formatINR` (₹, Indian grouping, max 2 decimals), `formatNumber`, `formatPercent`, `formatDateTime` (local "27 Dec 2026, 10:30 am"). Engine returns raw numbers; rounding happens here. |
+| `lib/format.ts` | Display-only helpers: `formatINR` (₹, Indian grouping, max 2 decimals), `formatRs` ("Rs. 7,320" ASCII money for the PDF, because jsPDF's built-in fonts lack ₹), `formatCompactINR` (short chart-axis labels like ₹7.32k / ₹1.5 L / ₹1.2 Cr), `formatNumber`, `formatPercent`, `formatDateTime` (local "27 Dec 2026, 10:30 am"). Engine returns raw numbers; rounding happens here. |
+| `lib/planSummary.ts` | Shared wording helpers for the bonus outputs: `compareMixedPlan` (cheapest on-demand/all-reserved totals and non-negative savings vs the mixed plan), `mixedPlanLabel`, `breakEvenResultLabel` ("Month 14" / "Not within 36 months"), `breakEvenSentence`. Used by the UI sections, `/compare` and the PDF report. |
+| `lib/pdfReport.ts` | Pure PDF report model: `pdfText` (rupee -> "Rs.", symbols/accents -> ASCII-safe for Helvetica), `pdfFilename` ("cloudwise-<slug>.pdf", max 48 chars), `buildPdfReport(scenario, { shareUrl })` -> filename, title, subtitle lines and six sections (Recommendation, Workload summary, Monthly simulated costs, Elasticity simulator, Bonus: Mixed plan, Bonus: Break-even against on-premise). Reuses `buildCostRows`; no jsPDF import, fully unit-tested. |
+| `lib/pdf.ts` | `buildScenarioPdf(report)`: lays a `PdfReport` out with jsPDF (A4 points, Helvetica, summary tables, highlighted recommended row, repeating cost-table header, page footer "Page X of Y"). Called only in the browser on click via dynamic import. |
 | `lib/workloadForm.ts` | Pure helpers for the form: `WorkloadFormState` (all strings), `initialFormState`, `applyTemplate`, `buildWorkloadInput`, `validateForm` (uses `workloadSchema` and maps issues to fields/hours). |
 | `lib/health.ts` | Pure `healthPayload(env)` that builds `{ roll_no, problem: 2, commit }` for `/health`. |
 | `lib/db.ts` | The only file that talks to Neon: `insertScenario(id, workload)`, `listScenarioRows()`, `getScenarioRow(id)`. Reads `DATABASE_URL`; uses tagged-template parameterised queries. |
@@ -93,16 +96,20 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 | `components/SiteFooter.tsx` | Footer note: fictional provider, all costs simulated, API reference link. |
 | `components/WorkloadForm.tsx` | Client form: fields, templates, traffic editor, flags, submit. Validates with `validateForm`, POSTs via `saveScenario`, shows "Saving and calculating..." while waiting, then navigates to `/scenario/[id]`. A save error banner appears in the form; after the first submit, edits clear/re-run validation. |
 | `components/TrafficEditor.tsx` | Client component: Recharts bar chart preview of the 24-hour curve + 24 number inputs with per-hour error highlighting and "Set all to 0". |
-| `components/ResultView.tsx` | Presentational result used on `/scenario/[id]`: recommendation card (service, deployment, reasons, assumptions), workload summary stats, monthly cost section, then `ElasticitySection`. |
-| `components/ScenarioView.tsx` | Client view for `/scenario/[id]`: fetches `GET /api/scenarios/:id`, shows loading skeleton, not-found, error + Try again, or the scenario header (name, saved time, Copy link, Compare scenarios, New plan) and `ResultView`. Copy link uses the browser clipboard and confirms or shows a fallback hint. |
+| `components/ResultView.tsx` | Presentational result used on `/scenario/[id]`: recommendation card (service, deployment, reasons, assumptions), workload summary stats, monthly cost section (cost table + `CostChart` horizontal bars for all nine totals), `ElasticitySection`, then `MixedPlanSection` and `BreakEvenSection`. |
+| `components/ScenarioView.tsx` | Client view for `/scenario/[id]`: fetches `GET /api/scenarios/:id`, shows loading skeleton, not-found, error + Try again, or the scenario header (name, saved time, Download PDF, Copy link, Compare scenarios, New plan) and `ResultView`. Download PDF builds the report and document in the browser via dynamic imports of `lib/pdfReport`/`lib/pdf`, saves it as `cloudwise-<slug>.pdf` and shows working/done/error status. Copy link uses the browser clipboard and confirms or shows a fallback hint. |
 | `components/ScenarioList.tsx` | Client list for `/scenarios`: fetches `GET /api/scenarios`; loading, empty ("No saved scenarios yet"), error + Try again; cards with recommendation, recommended simulated cost, peak traffic/users and a checkbox. Ticks fill A then B (in tick order), at most two; enables "Compare A and B" only when two are selected. |
-| `components/CompareView.tsx` | Client comparison for `/compare?a=ID&b=ID`: validates the query (both ids, different ids), fetches both scenarios in parallel, then renders scenario header cards and three sections (At a glance, Workload and requirements, Monthly simulated costs, Elasticity simulator) using `ComparisonRow`. Handles missing/bad ids, 404s naming the missing side, and error + Try again. |
+| `components/CompareView.tsx` | Client comparison for `/compare?a=ID&b=ID`: validates the query (both ids, different ids), fetches both scenarios in parallel, then renders scenario header cards and sections (At a glance, Workload and requirements, Monthly simulated costs, Elasticity simulator, Mixed plan and break-even) using `ComparisonRow`. Handles missing/bad ids, 404s naming the missing side, and error + Try again. |
 | `components/ComparisonRow.tsx` | One comparison metric: label, how B differs from A, and A/B values side by side. |
 | `components/LoadingPanel.tsx` | Shared loading panel: spinner label + quiet skeleton bars. |
 | `components/StateMessage.tsx` | Shared empty / not-found / error card with title, message and action links/buttons. |
 | `components/ElasticitySection.tsx` | Elasticity simulator for the benchmark IaaS size: four metrics (waste vs fixed peak, fixed-peak cost, scaled on-demand cost, savings), the needed-vs-serving chart, and separate lists of SLA breach hours and overloaded hours (with honest empty messages). |
 | `components/ElasticityChart.tsx` | Client Recharts `ComposedChart`: step line for needed instances, bars for serving instances (red during a breach), dashed reference line at the fixed peak, accessible legend and custom hover/tap tooltip (traffic, needed, billed, serving, shortfall, flags). |
 | `components/CostTable.tsx` | Renders `buildCostRows(result)`: stacked cards on phones, table from `sm` up; highlights the recommended service. |
+| `components/CostChart.tsx` | Client Recharts horizontal `BarChart` of all nine simulated monthly totals (`buildCostRows`); recommended bar in sky, others slate; tooltip shows compute/storage/transfer/total; accessible label and legend. |
+| `components/MixedPlanSection.tsx` | Bonus section: cheapest mixed plan facts (reserved count, size, price, compute/storage/transfer/total), savings vs cheapest on-demand and all-reserved IaaS, and the compute formula. |
+| `components/BreakEvenSection.tsx` | Bonus section: on-premise upfront/running, cheapest cloud option monthly, break-even result wording, the chart wrapper and a collapsible 36-row month-by-month cumulative table (break-even month highlighted). |
+| `components/BreakEvenChart.tsx` | Client Recharts `LineChart`: on-premise cumulative vs cheapest cloud cumulative over 36 months, dashed break-even marker when one exists, tooltip with both totals and which side is lower, accessible label and legend. |
 | `app/health/route.ts` | `GET /health` route handler. Calls `connection()` so it is never prerendered/cached, sends `Cache-Control: no-store, max-age=0`, and answers other methods with 405 + `Allow: GET`. |
 | `tests/helpers.ts` | Shared test fixtures: the required traffic curve, `makeWorkload()`, `flatTraffic()`. |
 | `tests/fixture.test.ts` | The required fixture table from the brief (every expected number). |
@@ -116,6 +123,10 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 | `tests/scenarios.test.ts` | `rowToScenario`: recomputes from stored input, accepts parsed JSONB objects and string timestamps, trims/defaults via the schema, rejects corrupt JSON/input/date. |
 | `tests/api.test.ts` | Route handlers with `@/lib/db` mocked: `/api/estimate` success/validation/malformed JSON/non-object JSON/ignored extra fields, save returns random UUID + 201, list/get recompute, 404, over-long id, generic 500 with logging and no leaked internals, and 405 + `Allow` for unsupported methods on every route. |
 | `tests/apiDocs.test.ts` | Docs data: all five endpoints documented once, example workload valid, example estimate equals live `estimate()`, consistent scenario/health examples, curl commands, response status lists and shared error examples. |
+| `tests/format.test.ts` | `formatINR`, `formatRs` (ASCII "Rs. " + Indian grouping, no ₹) and compact axis labels. |
+| `tests/planSummary.test.ts` | `compareMixedPlan` fixture savings (1152 / 3072) and zero-traffic edge, `mixedPlanLabel`, break-even label/sentence for null, real and short month lists. |
+| `tests/pdfReport.test.ts` | Report text/filename helpers (rupee/accents/symbols -> ASCII, slug rules), six sections in order, fixture values and Rs. amounts, no ₹ anywhere, highlighted recommended row, share URL and break-even month, zero-traffic wording. |
+| `tests/pdf.test.ts` | `buildScenarioPdf` output starts with `%PDF-`, is multi-page and contains no ₹; long name + break-even month render without error. |
 
 ## Where to change common things
 
@@ -149,6 +160,10 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 | Saved scenario cards and A/B selection rules | `components/ScenarioList.tsx` |
 | Loading / empty / error cards | `components/LoadingPanel.tsx`, `components/StateMessage.tsx` |
 | Share-link copy behaviour and scenario header | `components/ScenarioView.tsx` |
+| Cost comparison chart (labels, colours, order) | `components/CostChart.tsx` (rows from `lib/costRows.ts`) |
+| Mixed plan display and savings wording | `lib/planSummary.ts`, `components/MixedPlanSection.tsx` |
+| Break-even section, chart and month table | `lib/planSummary.ts`, `components/BreakEvenSection.tsx`, `components/BreakEvenChart.tsx` |
+| PDF content, sections, wording, filename and ASCII conversion | `lib/pdfReport.ts` (layout/colours in `lib/pdf.ts`, button in `components/ScenarioView.tsx`) |
 
 ## UI walkthrough (Phase 3)
 
@@ -267,11 +282,12 @@ all of this; its examples come from `lib/apiDocs.ts`, which runs the same schema
 - `/scenarios` assigns A/B in the order boxes are ticked, limits selection to two, and
   builds `/compare?a=<first>&b=<second>`.
 
-### PDF / Phase 6 note
+### PDF / Phase 6 (complete)
 
-`/scenario/[id]` currently renders the Phase 3 `ResultView` only (recommendation, summary,
-cost table, elasticity). Mixed plan display, break-even chart and PDF export are Phase 6
-and are already returned by the API inside `result`. README is Phase 7.
+Mixed plan display, cost chart, break-even chart and PDF export are now built. `ResultView` shows,
+in order: recommendation, workload summary, monthly cost table + cost chart, elasticity simulator,
+mixed plan, break-even. `/compare` adds a "Mixed plan and break-even" section with cheapest mixed
+plan label, mixed plan monthly total and break-even result. README is Phase 7.
 
 ## API docs, errors and mobile pass (Phase 5)
 
@@ -322,6 +338,67 @@ the 404 page:
 - Verified in a headless Chrome run (128 checks passed) against a production build; real Neon
   persistence could not be exercised locally because no `DATABASE_URL` was available. The
   unconfigured-database 500 paths and over-long-id 404 were verified live.
+
+## Mixed plan, break-even and PDF export (Phase 6)
+
+### Bonus sections on `/scenario/[id]`
+
+- **Cost chart** (`CostChart`): horizontal Recharts bars for the nine simulated monthly totals
+  from `buildCostRows` (same rows as the table). The recommended option is sky blue, the rest
+  slate; the tooltip repeats compute, storage, transfer and total. Values are also in the table,
+  so axis labels stay simple.
+- **Mixed plan** (`MixedPlanSection`, helpers in `lib/planSummary.ts`): shows the engine's
+  cheapest mix (`IaaS size, r reserved + burst on-demand`), compute/storage/transfer/total,
+  savings vs the cheapest all-on-demand IaaS total and the cheapest all-reserved IaaS total
+  (never negative: `r = 0` and `r = peak` are candidate mixes), and the compute formula
+  `r x price x 60% x 720 + 30 x price x sum(max(0, needed[h] - r))`.
+- **Break-even** (`BreakEvenSection` + `BreakEvenChart`): on-premise upfront, running cost,
+  cheapest single cloud option and its monthly cost, the break-even result badge, a 36-month
+  cumulative line chart (grey = on-premise, blue = cheapest cloud, dashed marker at the
+  break-even month when there is one), and a collapsible 36-row table. When the engine returns
+  `breakEvenMonth: null` the copy says "Not within 36 months"; with a month it says
+  "Month N". The mixed plan is excluded from break-even, matching the engine.
+- `/compare` adds rows for cheapest mixed plan, mixed plan monthly total and on-premise
+  break-even result (cheapest-mixed and break-even labels compared with the existing
+  `textDifference` wording).
+
+### PDF export
+
+- Clicking **Download PDF** on `/scenario/[id]` dynamically imports `lib/pdfReport.ts` and
+  `lib/pdf.ts`, so jsPDF is loaded only on click and never on page load. The document is built
+  and saved entirely in the browser (`cloudwise-<slug>.pdf`); no request is made to the server.
+- `lib/pdfReport.ts` is pure and tested: it builds the filename, title, subtitle (scenario name,
+  saved time, share link, simulated-cost note) and six sections: Recommendation (service,
+  deployment, reasons, assumptions), Workload summary, Monthly simulated costs (all nine rows,
+  recommended row highlighted, "recommended" in its label), Elasticity simulator (benchmark
+  size, usable load, waste, fixed/scaled/savings, breach and overloaded hours), Bonus: Mixed
+  plan and Bonus: Break-even against on-premise.
+- Because jsPDF's built-in Helvetica fonts do not contain `₹`, all money in the PDF uses
+  **`Rs.`** (`formatRs` in `lib/format.ts`, Indian grouping, max 2 decimals). `pdfText` also
+  converts other unsupported symbols and accents to safe ASCII; tests assert no `₹` appears in
+  the report model or the PDF bytes.
+- `lib/pdf.ts` lays the report out on A4 in points with Helvetica: wrapped subtitle, section
+  headings, label/value rows, a bordered cost table that repeats its header on a new page, and
+  a footer on every page with the simulated-cost note and "Page X of Y".
+- The button shows "Preparing PDF..." (disabled) while building, then a polite status message
+  ("PDF downloaded. It contains simulated costs in Rs.") or a retryable error message. Because
+  the imports are dynamic, failure to load the chunk is caught and shown the same way.
+
+### Verification for Phase 6
+
+- `npm test` (118 tests in 15 files), `npm run lint`, `npm run typecheck` and `npm run build`
+  all pass. New tests cover `formatRs`/compact labels, mixed-plan and break-even wording, the
+  report model (numbers, sections, no ₹, filename, share URL, zero traffic) and the jsPDF
+  output (`%PDF-`, multiple pages, long names).
+- Headless Chrome against a production build (39 checks, 375px and 1280px, mocked scenario
+  API): cost chart draws 9 bars, break-even chart draws 2 lines, mixed plan and break-even
+  copy/values render, the 36-row table opens with the right first/last cumulative totals, no
+  horizontal page overflow at 375px/1280px with the table open, `/compare` shows the new rows,
+  and a real click on "Download PDF" saves `cloudwise-example-workload.pdf` whose bytes start
+  with `%PDF-` and whose decompressed content contains the title, sections and `Rs.` amounts
+  and no `₹`. JS chunks were fetched on click, and the UI status/button reset correctly.
+- Live Neon persistence is still untested locally (no `DATABASE_URL`); Phase 6 adds no server
+  or database code.
 
 ## The engine, step by step
 
@@ -439,3 +516,11 @@ data out 100 GB, all flags false.
   were available locally. Persistence, SQL and the Neon driver are covered by mocked route
   tests and a production build; a real save/read check needs `DATABASE_URL` set and
   `schema.sql` run in Neon. Unconfigured database calls were checked to return generic 500s.
+- PDF money uses `Rs.` (not `₹`) because jsPDF's built-in Helvetica fonts lack the rupee
+  glyph; the screen keeps `₹`. PDF generation is client-side only (jsPDF loaded on click) so
+  the server stays stateless with no new API route. The PDF contains the report data (no
+  chart images, which would require a canvas screenshot dependency) and includes the scenario
+  page URL as the share link when generated from `/scenario/[id]`. The PDF filename is a
+  sanitised lowercase slug of the scenario name (max 48 chars, `cloudwise-scenario.pdf` if
+  empty). The mixed plan and break-even appear as bonus sections and in `/compare`; break-even
+  still excludes the mixed plan, matching the engine.

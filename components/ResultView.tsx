@@ -1,5 +1,8 @@
+import { BreakEvenSection } from "@/components/BreakEvenSection";
+import { CostChart } from "@/components/CostChart";
 import { CostTable } from "@/components/CostTable";
 import { ElasticitySection } from "@/components/ElasticitySection";
+import { MixedPlanSection } from "@/components/MixedPlanSection";
 import { storagePricePerGBMonth, transferPricePerGB } from "@/config/rates";
 import type { EstimateResult } from "@/lib/engine";
 import { formatINR, formatNumber } from "@/lib/format";
@@ -15,7 +18,8 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 /**
  * Presentational view of an EstimateResult: recommendation, workload summary,
- * monthly cost table and elasticity. Used on /scenario/[id].
+ * monthly cost table and chart, elasticity, mixed plan and break-even.
+ * Used on /scenario/[id].
  */
 export function ResultView({ result }: { result: EstimateResult }) {
   const { recommendation, summary, input } = result;
@@ -93,9 +97,21 @@ export function ResultView({ result }: { result: EstimateResult }) {
           IaaS, reserved IaaS and PaaS add storage ({formatINR(storagePricePerGBMonth)}/GB-month) and data transfer out (
           {formatINR(transferPricePerGB)}/GB) to compute. SaaS and on-premise prices exclude these add-ons.
         </p>
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:p-4">
+          <p className="text-sm font-semibold text-slate-900">Total simulated cost by option</p>
+          <p className="mt-0.5 text-xs leading-5 text-slate-500">
+            All nine monthly totals at a glance. Hover or tap a bar for compute, storage and transfer; the table above
+            has the exact figures.
+          </p>
+          <div className="mt-2">
+            <CostChart result={result} />
+          </div>
+        </div>
       </section>
 
       <ElasticitySection elasticity={result.elasticity} />
+      <MixedPlanSection result={result} />
+      <BreakEvenSection result={result} />
     </div>
   );
 }
