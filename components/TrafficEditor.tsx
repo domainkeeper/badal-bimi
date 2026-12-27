@@ -94,7 +94,7 @@ export function TrafficEditor({ values, errors, onChange, onClear }: TrafficEdit
                   onChange={(event) => onChange(hour, event.target.value)}
                   aria-invalid={error ? true : undefined}
                   aria-describedby={error ? `${id}-error` : undefined}
-                  className={`w-full rounded-lg border px-2 py-1.5 text-sm tabular-nums text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 ${
+                  className={`w-full rounded-lg border px-2 py-1.5 text-base tabular-nums text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 sm:text-sm ${
                     error ? "border-red-400 bg-red-50" : "border-slate-300 bg-white"
                   }`}
                 />

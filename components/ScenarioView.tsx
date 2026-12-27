@@ -133,7 +133,7 @@ export function ScenarioView({ id }: { id: string }) {
           <nav aria-label="Breadcrumb" className="text-xs font-medium text-slate-500">
             <Link
               href="/scenarios"
-              className="rounded hover:text-slate-800 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
+              className="inline-flex min-h-6 items-center rounded py-1 hover:text-slate-800 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
             >
               Saved scenarios
             </Link>

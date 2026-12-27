@@ -57,3 +57,13 @@ export function serverErrorResponse(context: string, message: string, error: unk
   console.error(`${context}:`, error);
   return errorResponse(500, message);
 }
+
+/**
+ * 405 for HTTP methods a route does not support. The Allow header lists the
+ * methods that are supported, and the response keeps the JSON error shape.
+ */
+export function methodNotAllowed(allowed: readonly string[]): NextResponse {
+  const response = errorResponse(405, "Method not allowed");
+  response.headers.set("Allow", allowed.join(", "));
+  return response;
+}

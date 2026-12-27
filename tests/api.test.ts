@@ -6,9 +6,30 @@ vi.mock("@/lib/db", () => ({
   getScenarioRow: vi.fn(),
 }));
 
-import { POST as estimatePost } from "@/app/api/estimate/route";
-import { GET as listScenarios, POST as createScenario } from "@/app/api/scenarios/route";
-import { GET as getScenario } from "@/app/api/scenarios/[id]/route";
+import {
+  DELETE as estimateDelete,
+  GET as estimateGet,
+  OPTIONS as estimateOptions,
+  PATCH as estimatePatch,
+  POST as estimatePost,
+  PUT as estimatePut,
+} from "@/app/api/estimate/route";
+import {
+  DELETE as deleteScenarios,
+  GET as listScenarios,
+  OPTIONS as optionsScenarios,
+  PATCH as patchScenarios,
+  POST as createScenario,
+  PUT as putScenarios,
+} from "@/app/api/scenarios/route";
+import {
+  DELETE as deleteScenario,
+  GET as getScenario,
+  OPTIONS as optionsScenario,
+  PATCH as patchScenario,
+  POST as postScenario,
+  PUT as putScenario,
+} from "@/app/api/scenarios/[id]/route";
 import { getScenarioRow, insertScenario, listScenarioRows, type ScenarioRow } from "@/lib/db";
 import type { WorkloadInput } from "@/lib/schema";
 import { fixtureTraffic, makeWorkload } from "./helpers";
@@ -62,6 +83,13 @@ function fixtureRow(overrides: Partial<ScenarioRow> = {}): ScenarioRow {
 
 function quietConsoleError() {
   return vi.spyOn(console, "error").mockImplementation(() => {});
+}
+
+async function expectMethodNotAllowed(response: Response, allow: string) {
+  expect(response.status).toBe(405);
+  expect(response.headers.get("allow")).toBe(allow);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual({ error: "Method not allowed" });
 }
 
 beforeEach(() => {
@@ -135,6 +163,32 @@ describe("POST /api/estimate", () => {
       details: [{ path: "body", message: "Request body must be valid JSON." }],
     });
   });
+
+  it("returns 400 with a body detail when the JSON is not an object", async () => {
+    for (const value of ["null", "[]", "\"text\"", "42"]) {
+      const response = await estimatePost(rawPostRequest("/api/estimate", value));
+      expect(response.status).toBe(400);
+      const body = await response.json();
+      expect(body.error).toBe("Invalid workload");
+      expect(body.details).toContainEqual({ path: "body", message: expect.any(String) });
+    }
+  });
+
+  it("ignores unknown extra fields", async () => {
+    const response = await estimatePost(postRequest("/api/estimate", { ...validInput, notes: "ignored" }));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.input).not.toHaveProperty("notes");
+    expect(body.input).toMatchObject({ name: "Fixture workload", sharedCommunity: false });
+  });
+
+  it("answers unsupported methods with 405, Allow and the JSON error shape", async () => {
+    await expectMethodNotAllowed(estimateGet(), "POST");
+    await expectMethodNotAllowed(estimatePut(), "POST");
+    await expectMethodNotAllowed(estimatePatch(), "POST");
+    await expectMethodNotAllowed(estimateDelete(), "POST");
+    await expectMethodNotAllowed(estimateOptions(), "POST");
+  });
 });
 
 describe("POST /api/scenarios", () => {
@@ -180,6 +234,13 @@ describe("POST /api/scenarios", () => {
     expect(text).not.toContain("password");
     expect(consoleError).toHaveBeenCalled();
     consoleError.mockRestore();
+  });
+
+  it("answers unsupported methods with 405 and lists GET, POST", async () => {
+    await expectMethodNotAllowed(putScenarios(), "GET, POST");
+    await expectMethodNotAllowed(patchScenarios(), "GET, POST");
+    await expectMethodNotAllowed(deleteScenarios(), "GET, POST");
+    await expectMethodNotAllowed(optionsScenarios(), "GET, POST");
   });
 });
 
@@ -269,5 +330,13 @@ describe("GET /api/scenarios/:id", () => {
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: "Could not load this scenario. Please try again." });
     consoleError.mockRestore();
+  });
+
+  it("answers unsupported methods with 405 and allows GET only", async () => {
+    await expectMethodNotAllowed(postScenario(), "GET");
+    await expectMethodNotAllowed(putScenario(), "GET");
+    await expectMethodNotAllowed(patchScenario(), "GET");
+    await expectMethodNotAllowed(deleteScenario(), "GET");
+    await expectMethodNotAllowed(optionsScenario(), "GET");
   });
 });

@@ -20,7 +20,7 @@ import {
 } from "@/lib/workloadForm";
 
 const inputBase =
-  "w-full rounded-xl border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600";
+  "w-full rounded-xl border bg-white px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 sm:text-sm";
 
 function inputClass(hasError: boolean): string {
   return `${inputBase} ${hasError ? "border-red-400" : "border-slate-300"}`;

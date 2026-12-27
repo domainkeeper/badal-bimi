@@ -93,7 +93,7 @@ function ScenarioHeaderCard({ side, scenario }: { side: "A" | "B"; scenario: Sce
       <Link
         href={href}
         aria-label={`Open scenario ${side}: ${scenario.name}`}
-        className="mt-3 inline-block self-start rounded text-xs font-semibold text-sky-700 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
+        className="mt-2 inline-flex min-h-6 items-center self-start rounded py-1 text-xs font-semibold text-sky-700 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
       >
         Open scenario &rarr;
       </Link>

@@ -306,12 +306,18 @@ export default function HowWeDecidePage() {
         </ul>
       </Section>
 
-      <div>
+      <div className="flex flex-wrap gap-3">
         <Link
           href="/"
           className="inline-flex items-center justify-center rounded-xl bg-sky-700 px-5 py-3 text-sm font-semibold text-white hover:bg-sky-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2"
         >
           Back to the planner
+        </Link>
+        <Link
+          href="/api-docs"
+          className="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2"
+        >
+          API reference
         </Link>
       </div>
     </div>

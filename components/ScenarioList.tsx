@@ -195,13 +195,13 @@ export function ScenarioList() {
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3.5">
                 <Link
                   href={`/scenario/${scenario.id}`}
-                  className="rounded text-sm font-semibold text-sky-700 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
+                  className="inline-flex min-h-6 items-center rounded py-1 text-sm font-semibold text-sky-700 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
                 >
                   View scenario &rarr;
                 </Link>
                 <label
                   htmlFor={checkboxId}
-                  className={`flex items-center gap-2 text-sm ${
+                  className={`flex min-h-6 cursor-pointer items-center gap-2 py-1 text-sm ${
                     atLimit ? "cursor-not-allowed text-slate-400" : "cursor-pointer text-slate-700"
                   }`}
                 >

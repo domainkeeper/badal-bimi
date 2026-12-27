@@ -1,5 +1,7 @@
-import { jsonResponse, readWorkload, serverErrorResponse } from "@/lib/api";
+import { jsonResponse, methodNotAllowed, readWorkload, serverErrorResponse } from "@/lib/api";
 import { estimate } from "@/lib/engine";
+
+const ALLOWED = ["POST"] as const;
 
 /**
  * POST /api/estimate - validate a workload and return the full estimate.
@@ -19,3 +21,9 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const GET = () => methodNotAllowed(ALLOWED);
+export const PUT = () => methodNotAllowed(ALLOWED);
+export const PATCH = () => methodNotAllowed(ALLOWED);
+export const DELETE = () => methodNotAllowed(ALLOWED);
+export const OPTIONS = () => methodNotAllowed(ALLOWED);

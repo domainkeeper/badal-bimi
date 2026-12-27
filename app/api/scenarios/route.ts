@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { jsonResponse, readWorkload, serverErrorResponse } from "@/lib/api";
+import { jsonResponse, methodNotAllowed, readWorkload, serverErrorResponse } from "@/lib/api";
 import { insertScenario, listScenarioRows } from "@/lib/db";
 import { rowsToScenarios } from "@/lib/scenarios";
 import type { CreateScenarioResponse, ScenarioListResponse } from "@/lib/scenarioTypes";
+
+const ALLOWED = ["GET", "POST"] as const;
 
 /**
  * POST /api/scenarios - validate the workload, save only its input under a
@@ -37,3 +39,8 @@ export async function GET() {
     );
   }
 }
+
+export const PUT = () => methodNotAllowed(ALLOWED);
+export const PATCH = () => methodNotAllowed(ALLOWED);
+export const DELETE = () => methodNotAllowed(ALLOWED);
+export const OPTIONS = () => methodNotAllowed(ALLOWED);

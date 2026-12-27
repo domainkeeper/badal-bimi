@@ -1,7 +1,9 @@
-import { errorResponse, jsonResponse, serverErrorResponse } from "@/lib/api";
+import { errorResponse, jsonResponse, methodNotAllowed, serverErrorResponse } from "@/lib/api";
 import { getScenarioRow } from "@/lib/db";
 import { rowToScenario } from "@/lib/scenarios";
 import type { Scenario } from "@/lib/scenarioTypes";
+
+const ALLOWED = ["GET"] as const;
 
 /** Ids are UUIDs; anything unreasonably long cannot exist, so skip the query. */
 const maxIdLength = 100;
@@ -34,3 +36,9 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     );
   }
 }
+
+export const POST = () => methodNotAllowed(ALLOWED);
+export const PUT = () => methodNotAllowed(ALLOWED);
+export const PATCH = () => methodNotAllowed(ALLOWED);
+export const DELETE = () => methodNotAllowed(ALLOWED);
+export const OPTIONS = () => methodNotAllowed(ALLOWED);

@@ -3,15 +3,15 @@
 Plain-English guide to every file, the data flow, and where to change common things.
 Written so I can explain any file in the viva and make a live change.
 
-## Big picture (current: Phase 4)
+## Big picture (current: Phase 5)
 
 CloudWise is a Next.js App Router app for the fictional ABES Cloud. The **engine** is pure
 TypeScript: `lib/schema.ts` validates the input, then `estimate(workload)` in
 `lib/engine/index.ts` computes everything (recommendation, costs, scaling simulation, mixed
-plan, break-even). Every caller goes through that same function: the API route handlers now
-run `estimate()` on the server, and saved scenarios are recomputed from their stored inputs
-on every read. There is no React, database or environment access anywhere under
-`lib/engine/`.
+plan, break-even). Every caller goes through that same function: the API route handlers run
+`estimate()` on the server, saved scenarios are recomputed from their stored inputs on every
+read, and `/api-docs` documents the same endpoints and examples. There is no React, database
+or environment access anywhere under `lib/engine/`.
 
 ```
 Browser
@@ -21,10 +21,14 @@ Browser
   /scenarios            ScenarioList -> GET /api/scenarios -> tick A then B -> /compare?a=&b=
   /compare?a=ID&b=ID    CompareView -> GET /api/scenarios/:id (twice) -> ComparisonRow list
   /how-we-decide        server page renders the same rule arrays + config values
+  /api-docs             server page renders lib/apiDocs.ts (fields, live estimate example,
+                          error shapes, curl) - no request, fully static
+  unknown URL           app/not-found.tsx (404); render crash -> app/error.tsx (Try again)
 
 Next.js route handlers (Node runtime)
   lib/api.ts readWorkload() -> lib/schema.ts (Zod)
   lib/engine/index.ts estimate() -> JSON response with Cache-Control: no-store
+  Unsupported methods -> 405 + Allow header (same JSON error shape)
 
 Database (Neon Postgres)
   schema.sql: scenarios(id text pk, name text, input jsonb, created_at timestamptz)
@@ -59,7 +63,8 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 | `lib/db.ts` | The only file that talks to Neon: `insertScenario(id, workload)`, `listScenarioRows()`, `getScenarioRow(id)`. Reads `DATABASE_URL`; uses tagged-template parameterised queries. |
 | `lib/scenarioTypes.ts` | Shared shapes: `Scenario` (`id`, `name`, `createdAt` ISO string, recomputed `result`), list/create responses and API error bodies. |
 | `lib/scenarios.ts` | `rowToScenario` / `rowsToScenarios`: turn a stored row into an API `Scenario` by parsing the stored JSON input with `workloadSchema` and running `estimate()` again. |
-| `lib/api.ts` | Route-handler helpers: `jsonResponse` (adds `Cache-Control: no-store`), `errorResponse`, `zodDetails` (field paths like `traffic.5`), `readWorkload` (JSON + Zod validation -> 400), `serverErrorResponse` (logs real error, returns generic 500). |
+| `lib/apiDocs.ts` | Single source for `/api-docs`: example workload (the brief fixture) parsed through `workloadSchema`, `exampleEstimate = estimate(...)` (so docs show real current output), endpoint list, request/result field notes, curl commands, response descriptions, shared error examples and per-route 500 messages. |
+| `lib/api.ts` | Route-handler helpers: `jsonResponse` (adds `Cache-Control: no-store`), `errorResponse`, `zodDetails` (field paths like `traffic.5`), `readWorkload` (JSON + Zod validation -> 400), `serverErrorResponse` (logs real error, returns generic 500), `methodNotAllowed` (405 JSON + `Allow` header). |
 | `lib/costRows.ts` | `buildCostRows(result)` (the nine labelled cost rows) and `recommendedCostRow(result)`, shared by `CostTable`, `ScenarioList` and `CompareView` so labels/totals/highlights never drift. |
 | `lib/compare.ts` | Pure wording helpers for `/compare`: "Same"/"Different", "B is cheaper by ₹...", "B is 30 req/s higher", percentage points, hour-list differences, null peak-to-average handling. |
 | `lib/scenarioClient.ts` | Browser fetch helpers (`fetchScenarios`, `fetchScenario`, `saveScenario`) returning `{ ok: true, data }` or `{ ok: false, status, error }`; network, 400, 404 and 500 failures never throw into components. |
@@ -74,12 +79,18 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 | `app/scenario/[id]/page.tsx` | `/scenario/[id]` - server wrapper (inside `Suspense`) that passes the id from `params` to `ScenarioView`. |
 | `app/scenarios/page.tsx` | `/scenarios` - page heading plus `<ScenarioList />`. |
 | `app/compare/page.tsx` | `/compare` - page heading plus `<CompareView />` inside `Suspense` (it reads `a` and `b` from the query string). |
-| `app/how-we-decide/page.tsx` | `/how-we-decide` - renders deployment and service rules from `recommend.ts`, parameters from `config/rates.ts`, formulas, add-on flags and assumptions. |
-| `app/api/estimate/route.ts` | `POST /api/estimate` - validates the workload, returns the full `EstimateResult`; saves nothing. |
-| `app/api/scenarios/route.ts` | `POST /api/scenarios` - validates, inserts under a random `crypto.randomUUID()` and returns `201 { id }`. `GET /api/scenarios` - lists saved scenarios newest first, recomputed from stored inputs. |
-| `app/api/scenarios/[id]/route.ts` | `GET /api/scenarios/:id` - one recomputed scenario, `404 { error: "Scenario not found" }` when missing, generic 500 on database/corrupt-row errors. |
-| `components/SiteHeader.tsx` | Top bar: CloudWise brand link + nav (Plan, Saved, How we decide). |
-| `components/SiteFooter.tsx` | Footer note: fictional provider, all costs simulated. |
+| `app/how-we-decide/page.tsx` | `/how-we-decide` - renders deployment and service rules from `recommend.ts`, parameters from `config/rates.ts`, formulas, add-on flags and assumptions. Ends with links to the planner and API reference. |
+| `app/api-docs/page.tsx` | `/api-docs` - static reference page over `lib/apiDocs.ts`: quick links, conventions (base URL, no auth, no-store, DB need), error shapes, endpoint cards, `EstimateResult` field notes and input limits. |
+| `app/not-found.tsx` | Custom 404 page (used for any unmatched URL) with links to planner, saved scenarios and API reference. |
+| `app/error.tsx` | Client error boundary below the root layout: generic "Something went wrong" card, Try again (`reset`) and planner link; optional digest reference; never shows raw exception text. |
+| `app/global-error.tsx` | Last-resort boundary that replaces the root layout: own `html`/`body`, same plain generic message and Try again. |
+| `app/api/estimate/route.ts` | `POST /api/estimate` - validates the workload, returns the full `EstimateResult`; saves nothing. Other methods return 405 with `Allow: POST`. |
+| `app/api/scenarios/route.ts` | `POST /api/scenarios` - validates, inserts under a random `crypto.randomUUID()` and returns `201 { id }`. `GET /api/scenarios` - lists saved scenarios newest first, recomputed from stored inputs. Other methods return 405 with `Allow: GET, POST`. |
+| `app/api/scenarios/[id]/route.ts` | `GET /api/scenarios/:id` - one recomputed scenario, `404 { error: "Scenario not found" }` when missing, generic 500 on database/corrupt-row errors. Other methods return 405 with `Allow: GET`. |
+| `components/CodeBlock.tsx` | Focusable, horizontally scrollable code block used for curl and JSON examples on `/api-docs`. |
+| `components/ApiEndpointCard.tsx` | One endpoint card on `/api-docs`: method + path, summary, request fields, response status list, curl example, collapsible JSON examples. |
+| `components/SiteHeader.tsx` | Top bar: CloudWise brand link + nav (Plan, Saved, How we decide -> "Rules" on phones, API), all on one row at 375px. |
+| `components/SiteFooter.tsx` | Footer note: fictional provider, all costs simulated, API reference link. |
 | `components/WorkloadForm.tsx` | Client form: fields, templates, traffic editor, flags, submit. Validates with `validateForm`, POSTs via `saveScenario`, shows "Saving and calculating..." while waiting, then navigates to `/scenario/[id]`. A save error banner appears in the form; after the first submit, edits clear/re-run validation. |
 | `components/TrafficEditor.tsx` | Client component: Recharts bar chart preview of the 24-hour curve + 24 number inputs with per-hour error highlighting and "Set all to 0". |
 | `components/ResultView.tsx` | Presentational result used on `/scenario/[id]`: recommendation card (service, deployment, reasons, assumptions), workload summary stats, monthly cost section, then `ElasticitySection`. |
@@ -92,7 +103,7 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 | `components/ElasticitySection.tsx` | Elasticity simulator for the benchmark IaaS size: four metrics (waste vs fixed peak, fixed-peak cost, scaled on-demand cost, savings), the needed-vs-serving chart, and separate lists of SLA breach hours and overloaded hours (with honest empty messages). |
 | `components/ElasticityChart.tsx` | Client Recharts `ComposedChart`: step line for needed instances, bars for serving instances (red during a breach), dashed reference line at the fixed peak, accessible legend and custom hover/tap tooltip (traffic, needed, billed, serving, shortfall, flags). |
 | `components/CostTable.tsx` | Renders `buildCostRows(result)`: stacked cards on phones, table from `sm` up; highlights the recommended service. |
-| `app/health/route.ts` | `GET /health` route handler. Calls `connection()` so it is never prerendered/cached, and sends `Cache-Control: no-store`. |
+| `app/health/route.ts` | `GET /health` route handler. Calls `connection()` so it is never prerendered/cached, sends `Cache-Control: no-store, max-age=0`, and answers other methods with 405 + `Allow: GET`. |
 | `tests/helpers.ts` | Shared test fixtures: the required traffic curve, `makeWorkload()`, `flatTraffic()`. |
 | `tests/fixture.test.ts` | The required fixture table from the brief (every expected number). |
 | `tests/engine.test.ts` | Boundaries (70/71 req/s), all-zero traffic, PaaS ramp jump, storage/transfer flags, break-even, every recommendation rule. |
@@ -103,7 +114,8 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 | `tests/costRows.test.ts` | The nine shared cost rows, fixture breakdown, recommended row for PaaS / IaaS / SaaS. |
 | `tests/compare.test.ts` | All `/compare` wording helpers, including "B is costlier/cheaper", percent points and hour-list differences. |
 | `tests/scenarios.test.ts` | `rowToScenario`: recomputes from stored input, accepts parsed JSONB objects and string timestamps, trims/defaults via the schema, rejects corrupt JSON/input/date. |
-| `tests/api.test.ts` | Route handlers with `@/lib/db` mocked: `/api/estimate` success/validation/malformed JSON, save returns random UUID + 201, list/get recompute, 404, generic 500 with logging and no leaked internals. |
+| `tests/api.test.ts` | Route handlers with `@/lib/db` mocked: `/api/estimate` success/validation/malformed JSON/non-object JSON/ignored extra fields, save returns random UUID + 201, list/get recompute, 404, over-long id, generic 500 with logging and no leaked internals, and 405 + `Allow` for unsupported methods on every route. |
+| `tests/apiDocs.test.ts` | Docs data: all five endpoints documented once, example workload valid, example estimate equals live `estimate()`, consistent scenario/health examples, curl commands, response status lists and shared error examples. |
 
 ## Where to change common things
 
@@ -128,7 +140,10 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 | Database connection / SQL queries | `DATABASE_URL` env var, `lib/db.ts` |
 | Table definition | `schema.sql` (run it in Neon after changing it) |
 | Scenario JSON shape or validation | `lib/scenarioTypes.ts`, `lib/scenarios.ts`, `lib/schema.ts` |
-| API error bodies, status codes, no-store header | `lib/api.ts` and `app/api/**/route.ts` |
+| API error bodies, status codes, no-store header, 405 + Allow | `lib/api.ts` and `app/api/**/route.ts`, `app/health/route.ts` |
+| API reference page content, examples, fields and limits shown | `lib/apiDocs.ts` (page and card only render it), `app/api-docs/page.tsx`, `components/ApiEndpointCard.tsx` |
+| Global 404 / render-crash screens | `app/not-found.tsx`, `app/error.tsx`, `app/global-error.tsx` |
+| Header nav labels (including phone short label) | `components/SiteHeader.tsx` |
 | Comparison wording ("cheaper by", "higher", "Same hours") | `lib/compare.ts` |
 | Which metrics appear on /compare and their order | `components/CompareView.tsx` |
 | Saved scenario cards and A/B selection rules | `components/ScenarioList.tsx` |
@@ -217,16 +232,20 @@ If `DATABASE_URL` is missing, it throws, and the route returns a generic 500.
 
 | Route | Success | Errors |
 | --- | --- | --- |
-| `POST /api/estimate` | `200` full `EstimateResult`; saves nothing | `400 { error: "Invalid workload", details: [{ path, message }] }`; `400 { error: "Invalid JSON body", details: [{ path: "body", ... }] }`; `500` generic |
-| `POST /api/scenarios` | `201 { id }` where `id = crypto.randomUUID()` | same `400` validation/JSON shapes; `500 { error: "Could not save the scenario. Please try again." }` |
-| `GET /api/scenarios` | `200 { scenarios: Scenario[] }`, newest first (`created_at DESC, id DESC`) | `500 { error: "Could not load saved scenarios. Please try again." }` |
-| `GET /api/scenarios/:id` | `200 Scenario` | `404 { error: "Scenario not found" }` (unknown id or id over 100 chars); `500` generic |
+| `POST /api/estimate` | `200` full `EstimateResult`; saves nothing | `400 { error: "Invalid workload", details: [{ path, message }] }`; `400 { error: "Invalid JSON body", details: [{ path: "body", ... }] }`; `405` + `Allow: POST`; `500` generic |
+| `POST /api/scenarios` | `201 { id }` where `id = crypto.randomUUID()` | same `400` validation/JSON shapes; `405` + `Allow: GET, POST`; `500 { error: "Could not save the scenario. Please try again." }` |
+| `GET /api/scenarios` | `200 { scenarios: Scenario[] }`, newest first (`created_at DESC, id DESC`) | `405` + `Allow: GET, POST`; `500 { error: "Could not load saved scenarios. Please try again." }` |
+| `GET /api/scenarios/:id` | `200 Scenario` | `404 { error: "Scenario not found" }` (unknown id or id over 100 chars); `405` + `Allow: GET`; `500` generic |
+| `GET /health` | `200 { roll_no, problem: 2, commit }` | `405` + `Allow: GET` |
 
-All JSON responses set `Cache-Control: no-store`. `500` bodies never include database error
-text; the real error is logged server-side with `console.error`. `Scenario` is
-`{ id, name, createdAt, result }`: `createdAt` is an ISO string and `result` is a fresh
-`estimate()` output from the stored input. Field-detail paths look like `users`,
-`traffic.5` or `body`.
+All API JSON responses set `Cache-Control: no-store` (`/health` sends `no-store, max-age=0`).
+Unsupported methods return `405 { error: "Method not allowed" }` with an `Allow` header listing
+the supported methods. `500` bodies never include database error text; the real error is logged
+server-side with `console.error`. `Scenario` is `{ id, name, createdAt, result }`: `createdAt`
+is an ISO string and `result` is a fresh `estimate()` output from the stored input. Field-detail
+paths look like `users`, `traffic.5` or `body`. Requests that parse as JSON but are not objects
+(`null`, arrays, strings, numbers) fail validation with a `body` detail. `/api-docs` documents
+all of this; its examples come from `lib/apiDocs.ts`, which runs the same schema and `estimate()`.
 
 ### Read path
 
@@ -253,6 +272,56 @@ text; the real error is logged server-side with `console.error`. `Scenario` is
 `/scenario/[id]` currently renders the Phase 3 `ResultView` only (recommendation, summary,
 cost table, elasticity). Mixed plan display, break-even chart and PDF export are Phase 6
 and are already returned by the API inside `result`. README is Phase 7.
+
+## API docs, errors and mobile pass (Phase 5)
+
+### `/api-docs`
+
+- A static page driven by `lib/apiDocs.ts`. It lists the five endpoints (POST `/api/estimate`,
+  POST and GET `/api/scenarios`, GET `/api/scenarios/:id`, GET `/health`) with quick links,
+  request fields/limits, status codes, curl commands and collapsible JSON examples.
+- The example workload is the brief's fixture, parsed with `workloadSchema`, and the 200
+  examples are produced by calling `estimate()` at build time. A test asserts the displayed
+  estimate equals a live `estimate()` call, so docs cannot drift from the engine.
+- Error examples cover validation (400 + details), malformed JSON (400), not found (404),
+  method not allowed (405 + Allow) and generic server errors (500, with the per-route message).
+- Code blocks scroll horizontally inside their own box on phones; the page itself never
+  scrolls sideways. `ScenarioList`/`CompareView` value examples are shown inside the
+  endpoint cards; the docs do not call the database.
+- Linked from the header ("API"), footer, `/how-we-decide` and the 404 page. On phones the
+  "How we decide" header link shortens to "Rules" so all four links fit one row at 375px.
+
+### Error handling
+
+- Every supported route handler rejects unsupported methods with `methodNotAllowed(...)`:
+  `405`, `Cache-Control: no-store`, an `Allow` header and `{ "error": "Method not allowed" }`.
+  This applies to `/api/estimate`, `/api/scenarios`, `/api/scenarios/[id]` and `/health`.
+- Unexpected server errors still go through `serverErrorResponse`: real error logged with
+  `console.error`, generic message to the client. Validation and malformed JSON return 400
+  before any database access. Over-long scenario ids (>100 chars) return 404 without a query.
+- Unmatched URLs show `app/not-found.tsx` (HTTP 404) with links to planner, saved scenarios
+  and API reference. A render crash below the root layout shows `app/error.tsx`: generic
+  message, "Try again" (`reset()`) and a link to the planner; no raw exception text is shown.
+  `app/global-error.tsx` is the plain last-resort boundary if the layout itself fails.
+
+### Mobile pass
+
+Checked at 375px (and 1280px) across `/`, `/api-docs`, `/how-we-decide`, `/scenarios` (list,
+empty, error), `/scenario/[id]` (ready, 404, error boundary), `/compare` (ready, invalid) and
+the 404 page:
+
+- No page-level horizontal overflow; wide tables and code/JSON blocks scroll inside their own
+  containers only.
+- Header fits on one row with labels Plan, Saved, Rules, API; nav targets are at least 24px
+  high (breadcrumb, "View scenario", "Open scenario" and checkbox labels were padded in this
+  phase).
+- Form inputs and traffic cells use 16px text on phones so iOS does not zoom on focus; text
+  returns to 14px at `sm` and up.
+- Touch targets are >= 24px high, validation errors and banners remain inside the viewport,
+  and every error/empty/loading state was exercised with mocked API responses.
+- Verified in a headless Chrome run (128 checks passed) against a production build; real Neon
+  persistence could not be exercised locally because no `DATABASE_URL` was available. The
+  unconfigured-database 500 paths and over-long-id 404 were verified live.
 
 ## The engine, step by step
 
