@@ -1,4 +1,5 @@
 import { CostTable } from "@/components/CostTable";
+import { ElasticitySection } from "@/components/ElasticitySection";
 import { storagePricePerGBMonth, transferPricePerGB } from "@/config/rates";
 import type { EstimateResult } from "@/lib/engine";
 import { formatINR, formatNumber } from "@/lib/format";
@@ -94,6 +95,8 @@ export function ResultView({ result }: { result: EstimateResult }) {
           {formatINR(transferPricePerGB)}/GB) to compute. SaaS and on-premise prices exclude these add-ons.
         </p>
       </section>
+
+      <ElasticitySection elasticity={result.elasticity} />
     </div>
   );
 }

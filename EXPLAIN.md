@@ -3,7 +3,7 @@
 Plain-English guide to every file, the data flow, and where to change common things.
 Written so I can explain any file in the viva and make a live change.
 
-## Big picture (current: Phase 2)
+## Big picture (current: Phase 3)
 
 CloudWise is a Next.js App Router app for the fictional ABES Cloud. The **engine** is pure
 TypeScript: `lib/schema.ts` validates the input, then `estimate(workload)` in
@@ -57,7 +57,9 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 | `components/SiteFooter.tsx` | Footer note: fictional provider, all costs simulated. |
 | `components/WorkloadForm.tsx` | Client form: fields, templates, traffic editor, flags, Calculate button, inline empty state, and the result region. After first submit it recalculates on every edit. Calls `validateForm` then `estimate`. |
 | `components/TrafficEditor.tsx` | Client component: Recharts bar preview of the 24-hour curve + 24 number inputs with per-hour error highlighting and "Set all to 0". |
-| `components/ResultView.tsx` | Presentational result: recommendation card (service, deployment, reasons, assumptions), workload summary stats, monthly cost section. Reused by the scenario page in Phase 4. |
+| `components/ResultView.tsx` | Presentational result: recommendation card (service, deployment, reasons, assumptions), workload summary stats, monthly cost section, then `ElasticitySection`. Reused by the scenario page in Phase 4. |
+| `components/ElasticitySection.tsx` | Elasticity simulator for the benchmark IaaS size: four metrics (waste vs fixed peak, fixed-peak cost, scaled on-demand cost, savings), the needed-vs-serving chart, and separate lists of SLA breach hours and overloaded hours (with honest empty messages). |
+| `components/ElasticityChart.tsx` | Client Recharts `ComposedChart`: step line for needed instances, bars for serving instances (red during a breach), dashed reference line at the fixed peak, accessible legend and custom hover/tap tooltip (traffic, needed, billed, serving, shortfall, flags). |
 | `components/CostTable.tsx` | Cost rows for all 9 options (IaaS Small/Medium/Large on-demand + reserved, PaaS, SaaS, On-premise): stacked cards on phones, table from `sm` up; highlights the recommended service. |
 | `app/health/route.ts` | `GET /health` route handler. Calls `connection()` so it is never prerendered/cached, and sends `Cache-Control: no-store`. |
 | `tests/helpers.ts` | Shared test fixtures: the required traffic curve, `makeWorkload()`, `flatTraffic()`. |
@@ -86,9 +88,10 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 | Form starting values / defaults | `initialFormState()` in `lib/workloadForm.ts` |
 | Traffic editor input grid / chart | `components/TrafficEditor.tsx` |
 | Cost table rows and badges | `components/CostTable.tsx` |
+| Elasticity metrics, breach/overload lists, chart colours and legend | `components/ElasticitySection.tsx`, `components/ElasticityChart.tsx` |
 | Roll number or commit shown by /health | `ROLL_NO` env var; commit comes from Vercel |
 
-## UI walkthrough (Phase 2)
+## UI walkthrough (Phase 3)
 
 - **`/`**: intro, then `WorkloadForm`. It starts with the College ERP traffic curve and
   sample numbers (users 100, storage 50 GB, data out 100 GB) but a blank name. Nothing is
@@ -104,7 +107,17 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
   submit, every edit re-validates and recalculates; if the form becomes invalid the old
   result is cleared.
 - **Result**: rendered inline by `ResultView` (recommendation card, summary stats, cost
-  table). Empty state before the first calculation. The result region is `aria-live`.
+  table, then the elasticity simulator). Empty state before the first calculation. The
+  result region is `aria-live`.
+- **Elasticity simulator** (`ElasticitySection` + `ElasticityChart`): shows the recommended
+  IaaS size (cheapest on-demand = Small) and its usable load per instance. Four metrics:
+  waste vs a fixed peak fleet, fixed-peak monthly compute, scaled on-demand monthly compute,
+  and savings from scaling. The chart plots needed instances as a step line and serving
+  instances as bars (red when that hour breaches the SLA), with a dashed line at the fixed
+  peak; the tooltip lists traffic, needed, billed, serving, shortfall and any breach /
+  overloaded flags for that hour. Breach hours and overloaded hours are listed separately,
+  each with an explicit empty message when there are none. Breach = `serving < needed`;
+  overloaded = `rps > serving * capacity`.
 - **`/how-we-decide`**: server-rendered from the same `deploymentRules` / `serviceRules`
   arrays and `config/rates.ts`, so the documented rules cannot drift from the engine.
 - **Responsive**: pages use `max-w-5xl` with `px-4`; the cost table switches to stacked
@@ -201,3 +214,7 @@ data out 100 GB, all flags false.
   day's last hour); day 2 is the reported day.
 - Zero traffic is valid: every fleet keeps the 1-instance minimum, and peak/average is
   reported as `null` instead of dividing by zero.
+- Elasticity uses the recommended IaaS size only (cheapest on-demand, ties to the smaller
+  size) and simulated costs are all `30 * billed * price` with no storage/transfer, so the
+  "scaled on-demand" figure matches the compute column of that IaaS row, not its total.
+  "Fixed at peak" is compute only, for a fair comparison with scaling.
