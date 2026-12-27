@@ -3,7 +3,7 @@
 Plain-English guide to every file, the data flow, and where to change common things.
 Written so I can explain any file in the viva and make a live change.
 
-## Big picture (current: Phase 1)
+## Big picture (current: Phase 2)
 
 CloudWise is a Next.js App Router app for the fictional ABES Cloud. The **engine** is pure
 TypeScript: `lib/schema.ts` validates the input, then `estimate(workload)` in
@@ -17,6 +17,10 @@ Workload input -> lib/schema.ts (Zod) -> lib/engine/index.ts estimate()
                                              |-- costs.ts     monthly costs, mixed plan, break-even
                                              `-- recommend.ts rules-as-data -> deployment + service
                                            -> EstimateResult (money is unrounded; lib/format.ts rounds for display)
+
+Browser: / (WorkloadForm, client) -> lib/workloadForm.ts (strings -> WorkloadInput, errors by field)
+                                  -> estimate() in the browser -> ResultView + CostTable
+         /how-we-decide (server page) renders the same rule arrays + config values
 
 GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 ```
@@ -38,20 +42,30 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 | `lib/schema.ts` | Zod `workloadSchema` shared by form and API, with field-level error messages; exports `WorkloadInput` (what callers send) and `Workload` (parsed, `sharedCommunity` always present). |
 | `lib/templates.ts` | The two starter 24-hour traffic curves (College ERP, Food delivery). |
 | `lib/format.ts` | Display-only helpers: `formatINR` (₹, Indian grouping, max 2 decimals), `formatNumber`, `formatPercent`. Engine returns raw numbers; rounding happens here. |
+| `lib/workloadForm.ts` | Pure helpers for the form: `WorkloadFormState` (all strings), `initialFormState`, `applyTemplate`, `buildWorkloadInput`, `validateForm` (uses `workloadSchema` and maps issues to fields/hours). |
 | `lib/health.ts` | Pure `healthPayload(env)` that builds `{ roll_no, problem: 2, commit }` for `/health`. |
 | `lib/engine/index.ts` | `estimate(workload)`: the single engine entry point. Calls scaling, costs, recommend and assembles `EstimateResult`. |
 | `lib/engine/scaling.ts` | `neededInstances`, `neededCurve`, `simulateDay`, `breachHoursOf`, `overloadedHoursOf`. Instance maths and the two-day simulation. |
 | `lib/engine/costs.ts` | Option builders (IaaS per size, PaaS, SaaS, on-prem), storage/transfer add-on, `findBestMixedPlan`, `findBreakEven`, `cheapestIaasSizes`. |
 | `lib/engine/recommend.ts` | `deploymentRules` and `serviceRules` as data, `summariseTraffic`, `recommend(ctx)`. `/how-we-decide` will render the same rule list. |
 | `app/globals.css` | Tailwind import plus the base font stack. |
-| `app/layout.tsx` | Root HTML shell that wraps every page; sets page title/description and base text colours. |
-| `app/page.tsx` | Placeholder home page for now (workload form arrives in Phase 2). |
+| `app/icon.svg` | Browser tab icon (sky square with "CW"). |
+| `app/layout.tsx` | Root HTML shell: header, `<main>` (max-w-5xl), footer; title template "%s - CloudWise". |
+| `app/page.tsx` | `/` - intro heading plus the `<WorkloadForm />` client component. |
+| `app/how-we-decide/page.tsx` | `/how-we-decide` - renders deployment and service rules from `recommend.ts`, parameters from `config/rates.ts`, formulas, add-on flags and assumptions. |
+| `components/SiteHeader.tsx` | Top bar: CloudWise brand link + nav (Plan, How we decide). |
+| `components/SiteFooter.tsx` | Footer note: fictional provider, all costs simulated. |
+| `components/WorkloadForm.tsx` | Client form: fields, templates, traffic editor, flags, Calculate button, inline empty state, and the result region. After first submit it recalculates on every edit. Calls `validateForm` then `estimate`. |
+| `components/TrafficEditor.tsx` | Client component: Recharts bar preview of the 24-hour curve + 24 number inputs with per-hour error highlighting and "Set all to 0". |
+| `components/ResultView.tsx` | Presentational result: recommendation card (service, deployment, reasons, assumptions), workload summary stats, monthly cost section. Reused by the scenario page in Phase 4. |
+| `components/CostTable.tsx` | Cost rows for all 9 options (IaaS Small/Medium/Large on-demand + reserved, PaaS, SaaS, On-premise): stacked cards on phones, table from `sm` up; highlights the recommended service. |
 | `app/health/route.ts` | `GET /health` route handler. Calls `connection()` so it is never prerendered/cached, and sends `Cache-Control: no-store`. |
 | `tests/helpers.ts` | Shared test fixtures: the required traffic curve, `makeWorkload()`, `flatTraffic()`. |
 | `tests/fixture.test.ts` | The required fixture table from the brief (every expected number). |
 | `tests/engine.test.ts` | Boundaries (70/71 req/s), all-zero traffic, PaaS ramp jump, storage/transfer flags, break-even, every recommendation rule. |
 | `tests/schema.test.ts` | Invalid array lengths, negative values, missing fields, upper limits, defaults. |
 | `tests/templates.test.ts` | Template curves match the brief and are 24 non-negative values. |
+| `tests/workloadForm.test.ts` | Form helpers: initial state, template apply/match, empty/negative/invalid values mapped to fields and hours, NaN conversion. |
 | `tests/health.test.ts` | `healthPayload` returns roll number, problem 2 and the 7-char commit. |
 
 ## Where to change common things
@@ -68,7 +82,33 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 | Cost formulas, mixed plan, break-even | `lib/engine/costs.ts` |
 | Recommendation rules (order matters: first match wins) and reason wording | `lib/engine/recommend.ts` |
 | How money / numbers are displayed | `lib/format.ts` |
+| Page copy, layout structure, colours/classes | `app/*/page.tsx`, `app/layout.tsx`, `components/*` (Tailwind classes; sky-700 is the accent, slate for text/surfaces) |
+| Form starting values / defaults | `initialFormState()` in `lib/workloadForm.ts` |
+| Traffic editor input grid / chart | `components/TrafficEditor.tsx` |
+| Cost table rows and badges | `components/CostTable.tsx` |
 | Roll number or commit shown by /health | `ROLL_NO` env var; commit comes from Vercel |
+
+## UI walkthrough (Phase 2)
+
+- **`/`**: intro, then `WorkloadForm`. It starts with the College ERP traffic curve and
+  sample numbers (users 100, storage 50 GB, data out 100 GB) but a blank name. Nothing is
+  calculated until the first "Calculate simulated costs" click.
+- **Templates**: two buttons (College ERP, Food delivery). Clicking one replaces only the
+  24 traffic strings; the card shows "Selected" when the curve matches it exactly.
+- **Traffic editor**: a Recharts bar chart previews the curve live (invalid/negative cells
+  are drawn as 0 and flagged red), and 24 number inputs edit each hour.
+- **Validation**: `validateForm` runs the same `workloadSchema` as the API. Top-level
+  fields show their first message under the input; traffic errors are listed as
+  "HH:00 - message" and the offending cell has a red border. Empty numeric inputs become
+  NaN, so they read "must be a number" rather than silently becoming 0. After the first
+  submit, every edit re-validates and recalculates; if the form becomes invalid the old
+  result is cleared.
+- **Result**: rendered inline by `ResultView` (recommendation card, summary stats, cost
+  table). Empty state before the first calculation. The result region is `aria-live`.
+- **`/how-we-decide`**: server-rendered from the same `deploymentRules` / `serviceRules`
+  arrays and `config/rates.ts`, so the documented rules cannot drift from the engine.
+- **Responsive**: pages use `max-w-5xl` with `px-4`; the cost table switches to stacked
+  cards below `sm`; traffic inputs are 4 columns on phones, 6 at `sm`, 8 at `md`.
 
 ## The engine, step by step
 
