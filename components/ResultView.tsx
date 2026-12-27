@@ -14,9 +14,8 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * Presentational view of an EstimateResult: recommendation, workload summary
- * and monthly cost table. The same component is used for the inline result on
- * the home page and (from Phase 4) for saved scenarios.
+ * Presentational view of an EstimateResult: recommendation, workload summary,
+ * monthly cost table and elasticity. Used on /scenario/[id].
  */
 export function ResultView({ result }: { result: EstimateResult }) {
   const { recommendation, summary, input } = result;

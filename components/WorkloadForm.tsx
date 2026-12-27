@@ -1,11 +1,12 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
-import { ResultView } from "@/components/ResultView";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
 import { TrafficEditor } from "@/components/TrafficEditor";
 import { hoursPerDay } from "@/config/rates";
-import { estimate, type EstimateResult } from "@/lib/engine";
 import { formatNumber } from "@/lib/format";
+import { saveScenario } from "@/lib/scenarioClient";
 import { trafficTemplates } from "@/lib/templates";
 import {
   applyTemplate,
@@ -61,75 +62,67 @@ function CheckboxRow(props: {
   );
 }
 
-type Outcome = { result: EstimateResult | null; errors: FormErrors };
-
-/** Validate form state and, when valid, run the shared estimate() engine. */
-function runEstimate(state: WorkloadFormState): Outcome {
-  const validation = validateForm(state);
-  if (!validation.ok) return { result: null, errors: validation.errors };
-
-  try {
-    return { result: estimate(validation.workload), errors: emptyErrors };
-  } catch {
-    return {
-      result: null,
-      errors: {
-        fields: {},
-        traffic: {},
-        summary: "We could not calculate simulated costs for these values. Check your inputs and try again.",
-      },
-    };
-  }
-}
-
 /**
- * The workload form. After the first submit it validates and recalculates on
- * every edit, so the shown result always matches the inputs.
+ * The workload form. On submit it validates with the shared schema, POSTs the
+ * workload to /api/scenarios (which saves it and runs the engine) and opens the
+ * shareable /scenario/[id] page. After the first submit, edits re-validate live.
  */
 export function WorkloadForm() {
+  const router = useRouter();
   const [form, setForm] = useState<WorkloadFormState>(initialFormState);
   const [errors, setErrors] = useState<FormErrors>(emptyErrors);
-  const [result, setResult] = useState<EstimateResult | null>(null);
   const [submitted, setSubmitted] = useState(false);
-  const resultRef = useRef<HTMLDivElement>(null);
+  const [saving, setSaving] = useState(false);
 
   function updateForm(next: WorkloadFormState) {
     setForm(next);
     if (submitted) {
-      const outcome = runEstimate(next);
-      setErrors(outcome.errors);
-      setResult(outcome.result);
+      const validation = validateForm(next);
+      setErrors(validation.ok ? emptyErrors : validation.errors);
     }
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
+
     setSubmitted(true);
-    const outcome = runEstimate(form);
-    setErrors(outcome.errors);
-    setResult(outcome.result);
-    if (outcome.result) {
-      requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    const validation = validateForm(form);
+    if (!validation.ok) {
+      setErrors(validation.errors);
+      return;
     }
+
+    setErrors(emptyErrors);
+    setSaving(true);
+    const outcome = await saveScenario(validation.workload);
+    if (outcome.ok) {
+      router.push(`/scenario/${outcome.id}`);
+      return; // Stay disabled while the scenario page opens.
+    }
+
+    setSaving(false);
+    setErrors({ fields: {}, traffic: {}, summary: outcome.error });
   }
 
   const showErrorBanner = submitted && hasFormErrors(errors);
   const fields = errors.fields;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="mb-6">
           <h2 className="text-xl font-semibold tracking-tight text-slate-900">Describe your workload</h2>
           <p className="mt-1 text-sm leading-6 text-slate-600">
-            Everything runs in your browser with the same engine the API uses. Nothing is saved yet.
+            We save these inputs, calculate with the same engine the API uses, and open a shareable result page. All
+            costs are simulated.
           </p>
         </div>
 
-        <form noValidate onSubmit={handleSubmit} className="space-y-7">
+        <form noValidate onSubmit={handleSubmit} aria-busy={saving} className="space-y-7">
           {showErrorBanner && (
             <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-              {errors.summary ?? "Please fix the highlighted fields, then select Calculate again."}
+              {errors.summary ?? "Please fix the highlighted fields, then select Calculate simulated costs again."}
             </div>
           )}
 
@@ -288,28 +281,34 @@ export function WorkloadForm() {
           <div>
             <button
               type="submit"
-              className="inline-flex w-full items-center justify-center rounded-xl bg-sky-700 px-5 py-3 text-sm font-semibold text-white hover:bg-sky-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2 sm:w-auto"
+              disabled={saving}
+              className="inline-flex w-full items-center justify-center rounded-xl bg-sky-700 px-5 py-3 text-sm font-semibold text-white hover:bg-sky-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70 sm:w-auto"
             >
-              Calculate simulated costs
+              {saving && (
+                <span
+                  aria-hidden="true"
+                  className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white motion-reduce:animate-none"
+                />
+              )}
+              {saving ? "Saving and calculating..." : "Calculate simulated costs"}
             </button>
-            <p className="mt-2 text-xs text-slate-500">All costs are simulated.</p>
+            <p className="mt-2 text-xs leading-5 text-slate-500">
+              All costs are simulated. Your inputs are saved and you get a shareable link to the result.
+            </p>
           </div>
         </form>
       </section>
 
-      <div ref={resultRef} className="scroll-mt-6" aria-live="polite">
-        {result ? (
-          <ResultView result={result} />
-        ) : (
-          <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center sm:p-8">
-            <h2 className="text-base font-semibold text-slate-900">Simulated results will appear here</h2>
-            <p className="mx-auto mt-1.5 max-w-md text-sm leading-6 text-slate-600">
-              Fill in the workload and select <span className="font-medium text-slate-800">Calculate simulated costs</span>{" "}
-              to see a recommendation and monthly cost comparison. All costs are simulated.
-            </p>
-          </section>
-        )}
-      </div>
+      <p className="text-sm leading-6 text-slate-600">
+        Looking for an earlier plan?{" "}
+        <Link
+          href="/scenarios"
+          className="rounded font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
+        >
+          Open saved scenarios
+        </Link>{" "}
+        to view or compare them.
+      </p>
     </div>
   );
 }
