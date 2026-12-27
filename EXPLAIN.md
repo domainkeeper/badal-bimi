@@ -3,7 +3,7 @@
 Plain-English guide to every file, the data flow, and where to change common things.
 Written so I can explain any file in the viva and make a live change.
 
-## Big picture (current: Phase 6)
+## Big picture (current: Phase 7)
 
 CloudWise is a Next.js App Router app for the fictional ABES Cloud. The **engine** is pure
 TypeScript: `lib/schema.ts` validates the input, then `estimate(workload)` in
@@ -11,7 +11,10 @@ TypeScript: `lib/schema.ts` validates the input, then `estimate(workload)` in
 plan, break-even). Every caller goes through that same function: the API route handlers run
 `estimate()` on the server, saved scenarios are recomputed from their stored inputs on every
 read, and `/api-docs` documents the same endpoints and examples. There is no React, database
-or environment access anywhere under `lib/engine/`.
+or environment access anywhere under `lib/engine/`. `README.md` is the submission guide
+(project overview, parameters, architecture, zero-cost proof, scaling to 800 users, setup and
+API, links, declaration); `docs/architecture.mmd` is the Mermaid diagram source;
+`docs/final-audit.md` is the pass/fail audit against the brief.
 
 ```
 Browser
@@ -44,6 +47,9 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 
 | File | Job |
 | --- | --- |
+| `README.md` | Submission guide in the brief's eight-section order: overview (owner TODOs), parameters table, architecture (Mermaid + where each part runs), zero-cost proof (Vercel Hobby, Neon Free, GitHub, OSS; owner TODO checklist), scaling to 800 users (official limits checked 27 Dec 2026, measured payloads, first likely limit, elasticity examples), setup and API (run steps, env vars, curl examples for all five endpoints), important links (owner TODOs) and declaration (owner TODOs). |
+| `docs/architecture.mmd` | Mermaid source of the architecture diagram embedded in `README.md`; includes browser (React, Recharts, jsPDF), Vercel Edge/Functions/engine and Neon Postgres. |
+| `docs/final-audit.md` | Pass/fail audit of every brief requirement with evidence, plus the list of PENDING owner/live checks (Neon persistence, Vercel deploy, plan/card confirmations, TODO placeholders) and N/A optional AI form filling. |
 | `package.json` | Scripts `dev`, `build`, `start`, `lint`, `typecheck`, `test`; dependencies (Next 16, React 19, Zod, Tailwind 4, Recharts, `@neondatabase/serverless`, jsPDF, TypeScript, Vitest). |
 | `package-lock.json` | Exact dependency versions so installs are repeatable. |
 | `next.config.ts` | Next.js settings: Cache Components, Turbopack root pinned to this folder, Tailwind CSS loader rule. |
@@ -164,6 +170,9 @@ GET /health -> lib/health.ts -> env vars (ROLL_NO, VERCEL_GIT_COMMIT_SHA)
 | Mixed plan display and savings wording | `lib/planSummary.ts`, `components/MixedPlanSection.tsx` |
 | Break-even section, chart and month table | `lib/planSummary.ts`, `components/BreakEvenSection.tsx`, `components/BreakEvenChart.tsx` |
 | PDF content, sections, wording, filename and ASCII conversion | `lib/pdfReport.ts` (layout/colours in `lib/pdf.ts`, button in `components/ScenarioView.tsx`) |
+| Owner details in the README (name, roll number, live demo/health link, video link, AI tools list, zero-cost checkboxes) | Replace the `TODO` markers in `README.md` sections 1, 4, 7 and 8 |
+| Architecture diagram (both README and source) | `docs/architecture.mmd`, then paste the same Mermaid block into `README.md` section 3 |
+| Audit statuses after the live deployment/Neon check | `docs/final-audit.md` (update the PENDING rows G5, H1–H4, H6, H8, H13, H14) |
 
 ## UI walkthrough (Phase 3)
 
@@ -287,7 +296,8 @@ all of this; its examples come from `lib/apiDocs.ts`, which runs the same schema
 Mixed plan display, cost chart, break-even chart and PDF export are now built. `ResultView` shows,
 in order: recommendation, workload summary, monthly cost table + cost chart, elasticity simulator,
 mixed plan, break-even. `/compare` adds a "Mixed plan and break-even" section with cheapest mixed
-plan label, mixed plan monthly total and break-even result. README is Phase 7.
+plan label, mixed plan monthly total and break-even result. README and the final audit were
+completed in Phase 7 (see below).
 
 ## API docs, errors and mobile pass (Phase 5)
 
@@ -399,6 +409,72 @@ the 404 page:
   and no `₹`. JS chunks were fetched on click, and the UI status/button reset correctly.
 - Live Neon persistence is still untested locally (no `DATABASE_URL`); Phase 6 adds no server
   or database code.
+
+## README, architecture source and final audit (Phase 7)
+
+### `README.md`
+
+Rewritten from the placeholder into the brief's eight sections in this exact order:
+
+1. **Project overview** - name, student name/roll TODO, Problem 2, 14-word summary, feature list.
+2. **System parameters and the file that sets them** - every value from `config/rates.ts`
+   (capacities, prices, timing, add-on flags, assumption flags, input limits) plus pointers to
+   `lib/templates.ts`, `lib/engine/recommend.ts`, `lib/schema.ts` and `schema.sql`.
+3. **Technical architecture** - the Mermaid diagram (same as `docs/architecture.mmd`) and a
+   table for frontend, backend/API, engine, database and storage: where each runs, its service
+   model and why. Also the stateless-server note and the request data flow.
+4. **Proof of zero cost** - Vercel Hobby, Neon Free, GitHub and open-source libraries with
+   their free allowances, official sources checked on 27 Dec 2026, and an explicit TODO
+   checklist for the owner to confirm no card was entered and no paid plan is active.
+5. **Scaling to 800 users** - states the assumption (800 visitors/day = 24,000 sessions/month,
+   not a load test), lists local payload measurements (`/` 356 KB, `/scenario/[id]` 400 KB,
+   `/compare` 404 KB, `/api/estimate` 17,591 bytes raw / 1,810 bytes gzipped, stored input
+   ~268 bytes), compares monthly use against the published Vercel/Neon allowances, identifies
+   Neon's 100 CU-hours/project/month as the first likely limit, explains what happens when it
+   is hit (compute suspended; saves/reads return generic 500; estimation still works), and
+   explains elasticity at platform level and in the simulator, with both 800-user examples
+   (fixture traffic: PaaS/Public, ₹7,800; 8× traffic: PaaS/Public, ₹25,500, Small IaaS needs
+   3/23/35/6 instances, savings ₹57,360, mixed plan ₹44,208).
+6. **Setup and API** - local run commands, `.env.example` variables (`ROLL_NO`, `DATABASE_URL`,
+   automatic `VERCEL_GIT_COMMIT_SHA`), `/api-docs`, the shared `BODY` example and curl plus
+   responses/errors for all five endpoints.
+7. **Important links** - repository link filled; live demo, `/health` and video are TODO
+   placeholders (owner-only URLs).
+8. **Declaration** - own-work statement and TODOs for name/roll, AI tools used and zero-cost
+   confirmation.
+
+No secret, account fact or URL was invented; every owner-only detail is a visible `TODO`.
+
+### `docs/architecture.mmd`
+
+Mermaid `flowchart LR` source embedded unchanged in README section 3: browser React pages,
+Recharts and jsPDF; Vercel Edge Network/CDN, Vercel Functions and the pure `estimate()`
+engine; Neon Postgres `scenarios` table; arrows for page loads, JSON fetches, engine calls and
+parameterised SQL.
+
+### `docs/final-audit.md`
+
+Pass/fail audit grouped by working rules, stack/structure, config/input/calculation, rules,
+pages/UI, API/errors, database, zero cost/README content, bonus and optional items. Result:
+**64 PASS, 0 FAIL, 9 PENDING, 1 N/A**. The PENDING rows are owner/live checks, not known code
+failures: live Neon persistence (G5); live Vercel deploy and `/health` values (H1, H2, H6);
+Vercel/Neon plan and no-card confirmations (H3, H4); README TODOs for name/roll (H8), demo /
+health / video links (H13) and AI tools (H14). N/A is the optional AI form filling (I4).
+
+### Verification for Phase 7
+
+- `npm test` (118 tests in 15 files), `npm run lint`, `npm run typecheck` and `npm run build`
+  pass. The production build lists the expected routes (static pages, partial-prerender
+  `/scenario/[id]`, dynamic API routes and `/health`).
+- Headless Chrome against a local production server measured page transfers and confirmed
+  `/api/estimate` responses for the fixture, 800 users and 800 users at 8× traffic; those are
+  the numbers quoted in README section 5. They are local measurements, labelled as estimates.
+- README section order, the 14-word summary, TODO markers and the matching Mermaid block were
+  checked; the Mermaid source rendered to SVG with `@mermaid-js/mermaid-cli`; the audit counts
+  match the tables. No code or behaviour changed in Phase 7.
+- Still PENDING (cannot be checked here): live Neon save/list/open, deployed `/health`,
+  dashboard plan/card confirmation and owner-only URLs/personal details. `EXPLAIN.md` and
+  `docs/final-audit.md` say so instead of claiming them as tested.
 
 ## The engine, step by step
 

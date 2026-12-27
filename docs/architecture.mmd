@@ -1,0 +1,23 @@
+flowchart LR
+  subgraph BrowserSide["Browser"]
+    Page["React pages and client components<br/>form, results, comparison"]
+    Chart["Recharts charts"]
+    PDF["jsPDF loaded on click<br/>PDF file download"]
+  end
+
+  subgraph VercelSide["Vercel Hobby - free"]
+    Edge["Edge Network and CDN<br/>static HTML, JS, CSS"]
+    Fn["Vercel Functions - Node runtime<br/>route handlers in app/api and app/health"]
+    Engine["estimate(workload)<br/>lib/engine - pure TypeScript"]
+  end
+
+  subgraph NeonSide["Neon Free - serverless Postgres"]
+    DB[("scenarios table<br/>id, name, input jsonb, created_at")]
+  end
+
+  Page -->|"page load over HTTPS"| Edge
+  Page -->|"JSON fetch: POST /api/scenarios, GET /api/scenarios/:id, GET /api/scenarios, POST /api/estimate"| Fn
+  Fn --> Engine
+  Fn -->|"parameterised SQL over HTTPS"| DB
+  Chart --- Page
+  PDF --- Page
