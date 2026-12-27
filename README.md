@@ -359,8 +359,8 @@ generic `500` message and log the real error only on the server.
 
 | Item | Link |
 | --- | --- |
-| Live demo | TODO: paste the live Vercel URL (e.g. `https://…vercel.app`) |
-| Health check | TODO: paste `https://…vercel.app/health` and confirm it shows your roll number, `problem: 2` and the 7-character commit |
+| Live demo | https://badal-bimi.vercel.app/ |
+| Health check | https://badal-bimi.vercel.app/health |
 | Repository | <https://github.com/domainkeeper/badal-bimi> |
 | Video walkthrough | TODO: paste the video URL (and confirm sharing/visibility is public) |
 
